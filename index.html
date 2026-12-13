@@ -27,6 +27,9 @@ label{display:flex;flex-direction:column;gap:6px;font-size:15px}
 video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #cam{transform:scaleX(-1)}
 #studio.full #cam{object-fit:contain}
+#micbox{position:absolute;left:10px;right:10px;top:calc(var(--ph,42%) + 36px);display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+#mic{font:inherit;font-size:16px;min-height:40px;max-width:100%;border-radius:10px;padding:6px 10px;background:rgba(30,30,30,.9);color:#fff;border:1px solid #555}
+#mic-now{font-size:12px;background:rgba(0,0,0,.55);padding:2px 6px;border-radius:6px}
 #zl{flex-direction:row;align-items:center;gap:8px;background:rgba(40,40,40,.85);border-radius:999px;padding:6px 14px;min-height:44px}
 #info{position:absolute;left:10px;top:calc(var(--ph,42%) + 10px);font-size:12px;opacity:.6;background:rgba(0,0,0,.5);padding:2px 6px;border-radius:6px}
 #studio.v916 #cam{left:50%;right:auto;width:min(100%,calc(100vh*9/16));margin-left:calc(min(100%,calc(100vh*9/16))/-2)}
@@ -94,6 +97,7 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
     <label id="zl" class="hidden">Zoom <input id="zoom" type="range"></label>
   </div>
   <div id="info"></div>
+  <div id="micbox"><select id="mic" aria-label="Microfono"></select><span id="mic-now"></span></div>
 </section>
 
 <section id="done" class="hidden">
@@ -136,6 +140,7 @@ $('open').onclick = async () => {
   }catch(e){err('Non riesco ad aprire fotocamera e microfono. Controlla di aver dato il permesso al browser. ('+e.name+')');return}
   $('cam').srcObject=stream;
   await new Promise(r=>{$('cam').onloadedmetadata=r;setTimeout(r,1500)});
+  await setupMics();
   setupZoom();
   setFrame($('vert').checked);
   $('txt').textContent=text.value;
@@ -157,6 +162,29 @@ function setFrame(crop){
   const v=$('cam');$('info').textContent=v.videoWidth+'×'+v.videoHeight;
 }
 $('frame').onclick=()=>setFrame(!$('vert').checked);
+
+// Scelta del microfono (es. DJI collegato al telefono)
+function micName(){const t=stream?.getAudioTracks()[0];$('mic-now').textContent='Microfono in uso: '+(t?t.label||'predefinito':'nessuno')}
+async function useMic(id){
+  try{
+    const a=await navigator.mediaDevices.getUserMedia({audio:id
+      ?{deviceId:{exact:id},echoCancellation:false,noiseSuppression:false,autoGainControl:false}
+      :{echoCancellation:true,noiseSuppression:true}});
+    stream.getAudioTracks().forEach(t=>{t.stop();stream.removeTrack(t)});
+    stream.addTrack(a.getAudioTracks()[0]);
+    try{localStorage.setItem('tp_mic',id||'')}catch(e){}
+  }catch(e){$('mic-now').textContent='Non riesco a usare quel microfono ('+e.name+')';return}
+  micName();
+}
+async function setupMics(){
+  const sel=$('mic');
+  const list=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
+  sel.innerHTML='<option value="">Predefinito del telefono</option>';
+  list.forEach((d,i)=>{if(d.deviceId==='default'||!d.deviceId)return;const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||('Microfono '+(i+1));sel.appendChild(o)});
+  let saved='';try{saved=localStorage.getItem('tp_mic')||''}catch(e){}
+  if(saved&&list.some(d=>d.deviceId===saved)){sel.value=saved;await useMic(saved)}else micName();
+  sel.onchange=()=>{if(rec&&rec.state==='recording')return;useMic(sel.value)};
+}
 
 // Zoom della fotocamera, se il telefono lo supporta
 function setupZoom(){
