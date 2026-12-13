@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Teleprompter</title>
+<style>
+:root{--bg:#111;--ink:#f4f1ea;--acc:#ff4d3d;--panel:#1d1d1d}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+button,textarea,input{font:inherit;color:inherit}
+button{border:0;border-radius:999px;padding:12px 20px;min-height:44px;background:#333;cursor:pointer}
+button.main{background:var(--acc);color:#fff;font-weight:700}
+.hidden{display:none!important}
+
+/* Impostazioni */
+#setup{max-width:640px;margin:0 auto;padding:20px 16px 40px;display:flex;flex-direction:column;gap:16px}
+h1{font-size:28px;line-height:1.1}
+textarea{width:100%;min-height:40vh;padding:14px;border-radius:12px;border:1px solid #444;background:var(--panel);font-size:16px;line-height:1.5}
+label{display:flex;flex-direction:column;gap:6px;font-size:15px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.hint{font-size:14px;opacity:.7}
+#err{background:#4a1a16;padding:12px;border-radius:10px}
+
+/* Ripresa */
+#studio{position:fixed;inset:0;background:#000;overflow:hidden}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#cam{transform:scaleX(-1)}
+#studio.v916 #cam{left:50%;right:auto;width:min(100%,calc(100vh*9/16));margin-left:calc(min(100%,calc(100vh*9/16))/-2)}
+#prompt{position:absolute;top:0;left:0;right:0;height:var(--ph,42%);overflow:hidden;
+ background:linear-gradient(rgba(0,0,0,.75),rgba(0,0,0,.55) 80%,rgba(0,0,0,0));
+ padding:calc(env(safe-area-inset-top) + 12px) 18px 0;
+ -webkit-mask-image:linear-gradient(#000 75%,transparent);mask-image:linear-gradient(#000 75%,transparent)}
+#txt{white-space:pre-wrap;font-weight:600;line-height:1.35;text-align:center;will-change:transform;padding-bottom:60vh}
+#guide{position:absolute;left:0;right:0;top:calc(env(safe-area-inset-top) + 12px + var(--lh,0px));border-top:2px solid rgba(255,77,61,.6);pointer-events:none}
+#bar{position:absolute;left:0;right:0;bottom:0;padding:12px 12px calc(env(safe-area-inset-bottom) + 14px);
+ display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;background:linear-gradient(transparent,rgba(0,0,0,.7))}
+#bar button{background:rgba(40,40,40,.85)}
+#rec{width:72px;height:72px;padding:0;border-radius:50%;background:#fff!important;display:grid;place-items:center}
+#rec span{width:54px;height:54px;border-radius:50%;background:var(--acc);transition:all .2s}
+#rec.on span{width:28px;height:28px;border-radius:6px}
+#count{position:absolute;inset:0;display:grid;place-items:center;font-size:120px;font-weight:800;pointer-events:none;text-shadow:0 4px 20px #000}
+#timer{position:absolute;right:14px;top:calc(var(--ph,42%) + 10px);background:var(--acc);color:#fff;padding:4px 10px;border-radius:8px;font-weight:700;font-variant-numeric:tabular-nums}
+#spd{min-width:48px;text-align:center;font-variant-numeric:tabular-nums}
+
+/* Risultato */
+#done{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;gap:14px;padding:16px;align-items:center;justify-content:center}
+#done video{position:static;max-height:65vh;width:auto;max-width:100%;border-radius:12px;background:#000}
+#dl{display:inline-flex;align-items:center;text-decoration:none;background:var(--acc);color:#fff;font-weight:700;border-radius:999px;padding:12px 22px;min-height:44px}
+</style>
+</head>
+<body>
+
+<section id="setup">
+  <h1>Teleprompter per i reel</h1>
+  <label>Il tuo testo
+    <textarea id="text" placeholder="Incolla qui il testo del reel. Vai a capo spesso: frasi brevi si leggono meglio."></textarea>
+  </label>
+  <div class="row">
+    <label style="flex:1">Grandezza testo: <b id="fsv"></b>
+      <input id="fs" type="range" min="20" max="60" value="32">
+    </label>
+    <label style="flex:1">Velocità: <b id="spv"></b>
+      <input id="sp" type="range" min="1" max="15" value="4">
+    </label>
+  </div>
+  <label class="row" style="flex-direction:row;align-items:center">
+    <input id="cd" type="checkbox" checked style="width:22px;height:22px"> Conto alla rovescia di 3 secondi
+  </label>
+  <label class="row" style="flex-direction:row;align-items:center">
+    <input id="vert" type="checkbox" checked style="width:22px;height:22px"> Video verticale 9:16 (taglia i lati se la fotocamera è orizzontale)
+  </label>
+  <div id="err" class="hidden"></div>
+  <button class="main" id="open">Apri fotocamera</button>
+  <p class="hint">Durante la ripresa: tocca il testo per mettere in pausa o farlo ripartire. Il testo non finisce nel video, si registrano solo immagine e voce.</p>
+</section>
+
+<section id="studio" class="hidden">
+  <video id="cam" autoplay playsinline muted></video>
+  <div id="prompt"><div id="txt"></div></div>
+  <div id="guide"></div>
+  <div id="timer" class="hidden">0:00</div>
+  <div id="count" class="hidden"></div>
+  <div id="bar">
+    <button id="back">Indietro</button>
+    <button id="restart">Da capo</button>
+    <button id="slow">−</button><span id="spd"></span><button id="fast">+</button>
+    <button id="rec" aria-label="Registra"><span></span></button>
+    <button id="pause">Pausa</button>
+  </div>
+</section>
+
+<section id="done" class="hidden">
+  <video id="out" controls playsinline></video>
+  <div class="row" style="justify-content:center">
+    <a id="dl" download>Scarica video</a>
+    <button id="again">Rifai</button>
+  </div>
+  <p class="hint" id="fmt"></p>
+</section>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const text=$('text'), fs=$('fs'), sp=$('sp');
+let stream=null, rec=null, chunks=[], speed=+sp.value, pos=0, running=false, last=0, tStart=0, tick=null, lock=null;
+
+// Ricorda testo e impostazioni
+try{
+  text.value = localStorage.getItem('tp_text') || '';
+  fs.value = localStorage.getItem('tp_fs') || fs.value;
+  sp.value = localStorage.getItem('tp_sp') || sp.value;
+}catch(e){}
+const save=()=>{try{localStorage.setItem('tp_text',text.value);localStorage.setItem('tp_fs',fs.value);localStorage.setItem('tp_sp',sp.value)}catch(e){}};
+const showVals=()=>{$('fsv').textContent=fs.value+' px';$('spv').textContent=sp.value;speed=+sp.value;$('spd').textContent=speed};
+[text,fs,sp].forEach(el=>el.addEventListener('input',()=>{save();showVals()}));
+showVals();
+
+function err(m){$('err').textContent=m;$('err').classList.remove('hidden')}
+
+$('open').onclick = async () => {
+  $('err').classList.add('hidden');
+  if(!text.value.trim()){err('Scrivi o incolla prima il testo.');return}
+  if(!navigator.mediaDevices?.getUserMedia){err('Questo browser non permette di usare la fotocamera da questa pagina. Aprila da un indirizzo https:// oppure con Chrome sul computer.');return}
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: innerHeight>innerWidth
+        ? {facingMode:'user',width:{ideal:1080},height:{ideal:1920},aspectRatio:{ideal:9/16},frameRate:{ideal:30}}
+        : {facingMode:'user',width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},
+      audio:{echoCancellation:true,noiseSuppression:true}
+    });
+  }catch(e){err('Non riesco ad aprire fotocamera e microfono. Controlla di aver dato il permesso al browser. ('+e.name+')');return}
+  $('cam').srcObject=stream;
+  $('studio').classList.toggle('v916',$('vert').checked);
+  $('txt').textContent=text.value;
+  $('txt').style.fontSize=fs.value+'px';
+  document.documentElement.style.setProperty('--lh',(fs.value*1.35)+'px');
+  pos=0;apply();
+  $('setup').classList.add('hidden');$('studio').classList.remove('hidden');
+  try{lock=await navigator.wakeLock?.request('screen')}catch(e){}
+};
+
+function apply(){$('txt').style.transform=`translateY(${-pos}px)`}
+function loop(t){
+  if(!running)return;
+  if(last)pos+=speed*12*(t-last)/1000;
+  last=t;
+  const max=$('txt').scrollHeight-window.innerHeight*0.6;
+  if(pos>max){pos=max}
+  apply();
+  requestAnimationFrame(loop);
+}
+function play(){if(running)return;running=true;last=0;$('pause').textContent='Pausa';requestAnimationFrame(loop)}
+function stopScroll(){running=false;$('pause').textContent='Riprendi'}
+$('pause').onclick=()=>running?stopScroll():play();
+$('prompt').onclick=()=>running?stopScroll():play();
+$('restart').onclick=()=>{pos=0;apply()};
+$('slow').onclick=()=>{speed=Math.max(1,speed-1);sp.value=speed;showVals();save()};
+$('fast').onclick=()=>{speed=Math.min(15,speed+1);sp.value=speed;showVals();save()};
+
+function countdown(){
+  return new Promise(res=>{
+    if(!$('cd').checked)return res();
+    let n=3;const c=$('count');c.classList.remove('hidden');c.textContent=n;
+    const iv=setInterval(()=>{n--;if(n<=0){clearInterval(iv);c.classList.add('hidden');res()}else c.textContent=n},1000);
+  });
+}
+
+function pickType(){
+  const types=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1.4D401F,mp4a.40.2','video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm'];
+  return types.find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t))||'';
+}
+
+$('rec').onclick=async()=>{
+  if(rec&&rec.state==='recording'){rec.stop();return}
+  if(!window.MediaRecorder){alertBox('Questo browser non supporta la registrazione video.');return}
+  stopScroll();pos=0;apply();
+  await countdown();
+  const type=pickType();
+  chunks=[];
+  const src=verticalStream();
+  rec=new MediaRecorder(src,type?{mimeType:type,videoBitsPerSecond:8000000}:undefined);
+  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  rec.onstop=finish;
+  rec.start(1000);
+  $('rec').classList.add('on');
+  tStart=Date.now();$('timer').classList.remove('hidden');
+  tick=setInterval(()=>{const s=Math.floor((Date.now()-tStart)/1000);$('timer').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},250);
+  play();
+};
+// Se la fotocamera è orizzontale (es. computer), ritaglia al centro in 9:16 per i reel
+let drawing=false;
+function verticalStream(){
+  const v=$('cam'), w=v.videoWidth, h=v.videoHeight;
+  if(!$('vert').checked||!w||h>=w)return stream;
+  const cw=Math.round(h*9/16/2)*2, cv=document.createElement('canvas');
+  cv.width=cw;cv.height=h;
+  const ctx=cv.getContext('2d'), sx=(w-cw)/2;
+  drawing=true;
+  (function draw(){if(!drawing)return;ctx.drawImage(v,sx,0,cw,h,0,0,cw,h);requestAnimationFrame(draw)})();
+  const out=cv.captureStream(30);
+  stream.getAudioTracks().forEach(t=>out.addTrack(t));
+  return out;
+}
+function alertBox(m){$('count').textContent='';$('timer').textContent=m;$('timer').classList.remove('hidden')}
+
+function finish(){
+  drawing=false;
+  clearInterval(tick);$('timer').classList.add('hidden');$('rec').classList.remove('on');stopScroll();
+  const type=rec.mimeType||'video/webm';
+  const blob=new Blob(chunks,{type});
+  const url=URL.createObjectURL(blob);
+  const ext=type.includes('mp4')?'mp4':'webm';
+  const d=new Date();
+  $('out').src=url;
+  $('dl').href=url;
+  $('dl').download=`reel-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}-${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}.${ext}`;
+  $('fmt').textContent=ext==='webm'
+    ? 'Il video è in formato WebM: se CapCut non lo apre, convertilo in MP4 oppure usa Safari o una versione recente di Chrome.'
+    : 'Video in formato MP4, pronto per CapCut.';
+  $('studio').classList.add('hidden');$('done').classList.remove('hidden');
+}
+
+$('again').onclick=()=>{$('done').classList.add('hidden');$('studio').classList.remove('hidden');pos=0;apply()};
+$('back').onclick=()=>{
+  if(rec&&rec.state==='recording')return;
+  stopScroll();
+  stream?.getTracks().forEach(t=>t.stop());stream=null;
+  try{lock?.release()}catch(e){}
+  $('studio').classList.add('hidden');$('setup').classList.remove('hidden');
+};
+}
+</script>
+</body>
+</html>
