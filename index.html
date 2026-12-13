@@ -26,6 +26,9 @@ label{display:flex;flex-direction:column;gap:6px;font-size:15px}
 #studio{position:fixed;inset:0;background:#000;overflow:hidden}
 video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #cam{transform:scaleX(-1)}
+#studio.full #cam{object-fit:contain}
+#zl{flex-direction:row;align-items:center;gap:8px;background:rgba(40,40,40,.85);border-radius:999px;padding:6px 14px;min-height:44px}
+#info{position:absolute;left:10px;top:calc(var(--ph,42%) + 10px);font-size:12px;opacity:.6;background:rgba(0,0,0,.5);padding:2px 6px;border-radius:6px}
 #studio.v916 #cam{left:50%;right:auto;width:min(100%,calc(100vh*9/16));margin-left:calc(min(100%,calc(100vh*9/16))/-2)}
 #prompt{position:absolute;top:0;left:0;right:0;height:var(--ph,42%);overflow:hidden;
  background:linear-gradient(rgba(0,0,0,.75),rgba(0,0,0,.55) 80%,rgba(0,0,0,0));
@@ -68,7 +71,7 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
     <input id="cd" type="checkbox" checked style="width:22px;height:22px"> Conto alla rovescia di 3 secondi
   </label>
   <label class="row" style="flex-direction:row;align-items:center">
-    <input id="vert" type="checkbox" checked style="width:22px;height:22px"> Video verticale 9:16 (taglia i lati se la fotocamera è orizzontale)
+    <input id="vert" type="checkbox" style="width:22px;height:22px"> Parti con l'inquadratura 9:16 (ritaglio verticale). Puoi cambiarla anche durante la ripresa
   </label>
   <div id="err" class="hidden"></div>
   <button class="main" id="open">Apri fotocamera</button>
@@ -87,7 +90,10 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
     <button id="slow">−</button><span id="spd"></span><button id="fast">+</button>
     <button id="rec" aria-label="Registra"><span></span></button>
     <button id="pause">Pausa</button>
+    <button id="frame">Inquadratura</button>
+    <label id="zl" class="hidden">Zoom <input id="zoom" type="range"></label>
   </div>
+  <div id="info"></div>
 </section>
 
 <section id="done" class="hidden">
@@ -124,14 +130,14 @@ $('open').onclick = async () => {
   if(!navigator.mediaDevices?.getUserMedia){err('Questo browser non permette di usare la fotocamera da questa pagina. Aprila da un indirizzo https:// oppure con Chrome sul computer.');return}
   try{
     stream = await navigator.mediaDevices.getUserMedia({
-      video: innerHeight>innerWidth
-        ? {facingMode:'user',width:{ideal:1080},height:{ideal:1920},aspectRatio:{ideal:9/16},frameRate:{ideal:30}}
-        : {facingMode:'user',width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},
+      video:{facingMode:'user',width:{ideal:1280},frameRate:{ideal:30}},
       audio:{echoCancellation:true,noiseSuppression:true}
     });
   }catch(e){err('Non riesco ad aprire fotocamera e microfono. Controlla di aver dato il permesso al browser. ('+e.name+')');return}
   $('cam').srcObject=stream;
-  $('studio').classList.toggle('v916',$('vert').checked);
+  await new Promise(r=>{$('cam').onloadedmetadata=r;setTimeout(r,1500)});
+  setupZoom();
+  setFrame($('vert').checked);
   $('txt').textContent=text.value;
   $('txt').style.fontSize=fs.value+'px';
   document.documentElement.style.setProperty('--lh',(fs.value*1.35)+'px');
@@ -139,6 +145,31 @@ $('open').onclick = async () => {
   $('setup').classList.add('hidden');$('studio').classList.remove('hidden');
   try{lock=await navigator.wakeLock?.request('screen')}catch(e){}
 };
+
+// Inquadratura: 9:16 ritagliata oppure immagine intera
+function landscape(){const v=$('cam');return v.videoWidth>v.videoHeight}
+function setFrame(crop){
+  $('vert').checked=crop;
+  const c=crop&&landscape();
+  $('studio').classList.toggle('v916',c);
+  $('studio').classList.toggle('full',!c);
+  $('frame').textContent=crop?'Inquadratura: 9:16':'Inquadratura: intera';
+  const v=$('cam');$('info').textContent=v.videoWidth+'×'+v.videoHeight;
+}
+$('frame').onclick=()=>setFrame(!$('vert').checked);
+
+// Zoom della fotocamera, se il telefono lo supporta
+function setupZoom(){
+  const z=$('zoom');z.parentElement.classList.add('hidden');
+  try{
+    const t=stream.getVideoTracks()[0], c=t.getCapabilities?.();
+    if(!c||!c.zoom)return;
+    z.min=c.zoom.min;z.max=c.zoom.max;z.step=c.zoom.step||0.1;z.value=c.zoom.min;
+    t.applyConstraints({advanced:[{zoom:c.zoom.min}]}).catch(()=>{});
+    z.oninput=()=>t.applyConstraints({advanced:[{zoom:+z.value}]}).catch(()=>{});
+    z.parentElement.classList.remove('hidden');
+  }catch(e){}
+}
 
 function apply(){$('txt').style.transform=`translateY(${-pos}px)`}
 function loop(t){
@@ -193,6 +224,7 @@ let drawing=false;
 function verticalStream(){
   const v=$('cam'), w=v.videoWidth, h=v.videoHeight;
   if(!$('vert').checked||!w||h>=w)return stream;
+  // 9:16 dal centro dell'immagine orizzontale
   const cw=Math.round(h*9/16/2)*2, cv=document.createElement('canvas');
   cv.width=cw;cv.height=h;
   const ctx=cv.getContext('2d'), sx=(w-cw)/2;
