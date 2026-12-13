@@ -27,11 +27,14 @@ label{display:flex;flex-direction:column;gap:6px;font-size:15px}
 video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #cam{transform:scaleX(-1)}
 #studio.full #cam{object-fit:contain}
-#micbox{position:absolute;left:10px;right:10px;top:calc(var(--ph,42%) + 36px);display:flex;flex-direction:column;gap:4px;align-items:flex-start}
-#mic{font:inherit;font-size:16px;min-height:40px;max-width:100%;border-radius:10px;padding:6px 10px;background:rgba(30,30,30,.9);color:#fff;border:1px solid #555}
-#mic-now{font-size:12px;background:rgba(0,0,0,.55);padding:2px 6px;border-radius:6px}
-#zl{flex-direction:row;align-items:center;gap:8px;background:rgba(40,40,40,.85);border-radius:999px;padding:6px 14px;min-height:44px}
-#info{position:absolute;left:10px;top:calc(var(--ph,42%) + 10px);font-size:12px;opacity:.6;background:rgba(0,0,0,.5);padding:2px 6px;border-radius:6px}
+#studio.nomirror #cam{transform:none}
+#panel{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 100px);max-height:55vh;overflow:auto;background:rgba(20,20,20,.94);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.prow{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.pcol{display:flex;flex-direction:column;gap:6px}
+#panel button{background:#333;padding:8px 16px;min-height:40px}
+#mic{font:inherit;font-size:16px;min-height:40px;width:100%;border-radius:10px;padding:6px 10px;background:#2a2a2a;color:#fff;border:1px solid #555}
+#mic-now,#info{font-size:12px;opacity:.7}
+#zoom{flex:1;max-width:60%}
 #studio.v916 #cam{left:50%;right:auto;width:min(100%,calc(100vh*9/16));margin-left:calc(min(100%,calc(100vh*9/16))/-2)}
 #prompt{position:absolute;top:0;left:0;right:0;height:var(--ph,42%);overflow:hidden;
  background:linear-gradient(rgba(0,0,0,.75),rgba(0,0,0,.55) 80%,rgba(0,0,0,0));
@@ -88,16 +91,20 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
   <div id="timer" class="hidden">0:00</div>
   <div id="count" class="hidden"></div>
   <div id="bar">
-    <button id="back">Indietro</button>
-    <button id="restart">Da capo</button>
-    <button id="slow">−</button><span id="spd"></span><button id="fast">+</button>
-    <button id="rec" aria-label="Registra"><span></span></button>
     <button id="pause">Pausa</button>
-    <button id="frame">Inquadratura</button>
-    <label id="zl" class="hidden">Zoom <input id="zoom" type="range"></label>
+    <button id="rec" aria-label="Registra"><span></span></button>
+    <button id="opt" aria-expanded="false">Opzioni</button>
   </div>
-  <div id="info"></div>
-  <div id="micbox"><select id="mic" aria-label="Microfono"></select><span id="mic-now"></span></div>
+  <div id="panel" class="hidden">
+    <div class="prow"><b>Opzioni</b><button id="close">Chiudi</button></div>
+    <div class="prow"><span>Velocità testo</span><span><button id="slow">−</button> <b id="spd"></b> <button id="fast">+</button></span></div>
+    <div class="prow"><span>Testo</span><button id="restart">Torna all'inizio</button></div>
+    <div class="prow"><span>Anteprima</span><button id="mirror">Specchiata</button></div>
+    <div class="prow"><span>Inquadratura</span><button id="frame">Intera</button></div>
+    <div class="prow hidden" id="zl"><span>Zoom</span><input id="zoom" type="range"></div>
+    <div class="pcol"><span>Microfono</span><select id="mic" aria-label="Microfono"></select><small id="mic-now"></small></div>
+    <div class="prow"><small id="info"></small><button id="back">Esci</button></div>
+  </div>
 </section>
 
 <section id="done" class="hidden">
@@ -158,10 +165,21 @@ function setFrame(crop){
   const c=crop&&landscape();
   $('studio').classList.toggle('v916',c);
   $('studio').classList.toggle('full',!c);
-  $('frame').textContent=crop?'Inquadratura: 9:16':'Inquadratura: intera';
-  const v=$('cam');$('info').textContent=v.videoWidth+'×'+v.videoHeight;
+  $('frame').textContent=crop?'9:16':'Intera';
+  const v=$('cam');$('info').textContent='Fotocamera: '+v.videoWidth+'×'+v.videoHeight;
 }
 $('frame').onclick=()=>setFrame(!$('vert').checked);
+
+// Pannello opzioni
+function panel(open){$('panel').classList.toggle('hidden',!open);$('opt').setAttribute('aria-expanded',open)}
+$('opt').onclick=()=>panel($('panel').classList.contains('hidden'));
+$('close').onclick=()=>panel(false);
+
+// Anteprima specchiata o come uscirà nel video
+let mirrored=true;try{mirrored=localStorage.getItem('tp_mirror')!=='0'}catch(e){}
+function setMirror(m){mirrored=m;$('studio').classList.toggle('nomirror',!m);$('mirror').textContent=m?'Specchiata':'Come nel video';try{localStorage.setItem('tp_mirror',m?'1':'0')}catch(e){}}
+$('mirror').onclick=()=>setMirror(!mirrored);
+setMirror(mirrored);
 
 // Scelta del microfono (es. DJI collegato al telefono)
 function micName(){const t=stream?.getAudioTracks()[0];$('mic-now').textContent='Microfono in uso: '+(t?t.label||'predefinito':'nessuno')}
@@ -233,6 +251,7 @@ function pickType(){
 $('rec').onclick=async()=>{
   if(rec&&rec.state==='recording'){rec.stop();return}
   if(!window.MediaRecorder){alertBox('Questo browser non supporta la registrazione video.');return}
+  panel(false);
   stopScroll();pos=0;apply();
   await countdown();
   const type=pickType();
@@ -284,7 +303,7 @@ function finish(){
 $('again').onclick=()=>{$('done').classList.add('hidden');$('studio').classList.remove('hidden');pos=0;apply()};
 $('back').onclick=()=>{
   if(rec&&rec.state==='recording')return;
-  stopScroll();
+  stopScroll();panel(false);
   stream?.getTracks().forEach(t=>t.stop());stream=null;
   try{lock?.release()}catch(e){}
   $('studio').classList.add('hidden');$('setup').classList.remove('hidden');
