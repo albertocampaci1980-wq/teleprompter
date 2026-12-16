@@ -28,7 +28,7 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #cam{transform:scaleX(-1)}
 #studio.full #cam{object-fit:contain}
 #studio.nomirror #cam{transform:none}
-#panel{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 100px);max-height:55vh;overflow:auto;background:rgba(20,20,20,.94);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+#panel{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 158px);max-height:50vh;overflow:auto;background:rgba(20,20,20,.94);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .prow{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .pcol{display:flex;flex-direction:column;gap:6px}
 #panel button{background:#333;padding:8px 16px;min-height:40px}
@@ -56,6 +56,8 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #done{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;gap:14px;padding:16px;align-items:center;justify-content:center}
 #done video{position:static;max-height:65vh;width:auto;max-width:100%;border-radius:12px;background:#000}
 #dl{display:inline-flex;align-items:center;text-decoration:none;background:var(--acc);color:#fff;font-weight:700;border-radius:999px;padding:12px 22px;min-height:44px}
+#lvl{position:absolute;left:0;right:0;bottom:calc(112px + env(safe-area-inset-bottom));z-index:3;text-align:center;font-size:13px;text-shadow:0 1px 3px #000;pointer-events:none}
+#lv{width:180px;height:10px;margin:0 auto 4px;border-radius:5px;background:#000a;overflow:hidden}#lv i{display:block;height:100%;width:0}
 </style>
 </head>
 <body>
@@ -90,6 +92,7 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
   <div id="guide"></div>
   <div id="timer" class="hidden">0:00</div>
   <div id="count" class="hidden"></div>
+  <div id="lvl"><div id="lv"><i></i></div><span id="lvn"></span></div>
   <div id="bar">
     <button id="pause">Pausa</button>
     <button id="rec" aria-label="Registra"><span></span></button>
@@ -133,6 +136,9 @@ const showVals=()=>{$('fsv').textContent=fs.value+' px';$('spv').textContent=sp.
 [text,fs,sp].forEach(el=>el.addEventListener('input',()=>{save();showVals()}));
 showVals();
 
+// Voce naturale: senza i filtri da telefonata
+const AUDIO={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+
 function err(m){$('err').textContent=m;$('err').classList.remove('hidden')}
 
 $('open').onclick = async () => {
@@ -141,8 +147,8 @@ $('open').onclick = async () => {
   if(!navigator.mediaDevices?.getUserMedia){err('Questo browser non permette di usare la fotocamera da questa pagina. Aprila da un indirizzo https:// oppure con Chrome sul computer.');return}
   try{
     stream = await navigator.mediaDevices.getUserMedia({
-      video:{facingMode:'user',width:{ideal:1280},frameRate:{ideal:30}},
-      audio:{echoCancellation:true,noiseSuppression:true}
+      video:{facingMode:'user',width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},
+      audio:AUDIO
     });
   }catch(e){err('Non riesco ad aprire fotocamera e microfono. Controlla di aver dato il permesso al browser. ('+e.name+')');return}
   $('cam').srcObject=stream;
@@ -166,7 +172,7 @@ function setFrame(crop){
   $('studio').classList.toggle('v916',c);
   $('studio').classList.toggle('full',!c);
   $('frame').textContent=crop?'9:16':'Intera';
-  const v=$('cam');$('info').textContent='Fotocamera: '+v.videoWidth+'×'+v.videoHeight;
+  const v=$('cam'),f=Math.round(stream?.getVideoTracks()[0]?.getSettings().frameRate||0);$('info').textContent='Registro a '+v.videoWidth+'×'+v.videoHeight+(f?' · '+f+' fps':'');
 }
 $('frame').onclick=()=>setFrame(!$('vert').checked);
 
@@ -182,15 +188,34 @@ $('mirror').onclick=()=>setMirror(!mirrored);
 setMirror(mirrored);
 
 // Scelta del microfono (es. DJI collegato al telefono)
-function micName(){const t=stream?.getAudioTracks()[0];$('mic-now').textContent='Microfono in uso: '+(t?t.label||'predefinito':'nessuno')}
+const esterno=n=>/dji|usb|wireless/i.test(n||'');
+function micName(){
+  const t=stream?.getAudioTracks()[0],n=t?t.label||'predefinito':'nessuno';
+  $('mic-now').textContent='Microfono in uso: '+n;$('lvn').textContent=n;
+  if(t)t.onended=()=>{$('lvn').textContent='MICROFONO STACCATO'};
+  meter();
+}
+// Livello della voce, sempre visibile: gratta il DJI, se la barra salta è quello giusto
+let ac=null,an=null,srcA=null,lv=0;
+function meter(){
+  const t=stream?.getAudioTracks()[0];if(!t)return;
+  try{
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();
+    srcA?.disconnect();srcA=ac.createMediaStreamSource(new MediaStream([t]));
+    if(!an){an=ac.createAnalyser();an.fftSize=2048;const b=new Float32Array(2048);
+      (function m(){an.getFloatTimeDomainData(b);let p=0;for(const x of b)p=Math.max(p,Math.abs(x));lv=Math.max(p,lv*.93);
+        const db=20*Math.log10(lv+1e-6),i=$('lv').firstElementChild;i.style.width=Math.max(0,Math.min(100,(db+60)/.6))+'%';
+        i.style.background=db>-1.5?'#f33':db>-24?'#5c5':'#fc5';requestAnimationFrame(m)})()}
+    srcA.connect(an);
+  }catch(e){}
+}
 async function useMic(id){
   try{
     const a=await navigator.mediaDevices.getUserMedia({audio:id
-      ?{deviceId:{exact:id},echoCancellation:false,noiseSuppression:false,autoGainControl:false}
-      :{echoCancellation:true,noiseSuppression:true}});
+      ?{deviceId:{exact:id},...AUDIO}:AUDIO});
     stream.getAudioTracks().forEach(t=>{t.stop();stream.removeTrack(t)});
     stream.addTrack(a.getAudioTracks()[0]);
-    try{localStorage.setItem('tp_mic',id||'')}catch(e){}
+    const l=a.getAudioTracks()[0].label;try{localStorage.setItem('tp_mic',id||'');localStorage.setItem('tp_micn',id?l:'')}catch(e){}
   }catch(e){$('mic-now').textContent='Non riesco a usare quel microfono ('+e.name+')';return}
   micName();
 }
@@ -200,7 +225,11 @@ async function setupMics(){
   sel.innerHTML='<option value="">Predefinito del telefono</option>';
   list.forEach((d,i)=>{if(d.deviceId==='default'||!d.deviceId)return;const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||('Microfono '+(i+1));sel.appendChild(o)});
   let saved='';try{saved=localStorage.getItem('tp_mic')||''}catch(e){}
-  if(saved&&list.some(d=>d.deviceId===saved)){sel.value=saved;await useMic(saved)}else micName();
+  // 1) quello scelto l'ultima volta, 2) lo stesso nome se è stato staccato, 3) un microfono esterno
+  let nome='';try{nome=localStorage.getItem('tp_micn')||''}catch(e){}
+  const vero=list.filter(d=>d.deviceId&&d.deviceId!=='default');
+  const m=vero.find(d=>d.deviceId===saved)||(nome&&vero.find(d=>d.label===nome))||vero.find(d=>esterno(d.label));
+  if(m){sel.value=m.deviceId;await useMic(m.deviceId)}else micName();
   sel.onchange=()=>{if(rec&&rec.state==='recording')return;useMic(sel.value)};
 }
 
@@ -257,7 +286,7 @@ $('rec').onclick=async()=>{
   const type=pickType();
   chunks=[];
   const src=verticalStream();
-  rec=new MediaRecorder(src,type?{mimeType:type,videoBitsPerSecond:8000000}:undefined);
+  rec=new MediaRecorder(src,{...(type?{mimeType:type}:{}),videoBitsPerSecond:Math.min($('cam').videoWidth,$('cam').videoHeight)>=1080?16000000:9000000,audioBitsPerSecond:192000});
   rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
   rec.onstop=finish;
   rec.start(1000);
@@ -294,9 +323,9 @@ function finish(){
   $('out').src=url;
   $('dl').href=url;
   $('dl').download=`reel-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}-${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}.${ext}`;
-  $('fmt').textContent=ext==='webm'
+  $('fmt').textContent=$('cam').videoWidth+'×'+$('cam').videoHeight+' · '+(stream?.getAudioTracks()[0]?.label||'')+'. '+(ext==='webm'
     ? 'Il video è in formato WebM: se CapCut non lo apre, convertilo in MP4 oppure usa Safari o una versione recente di Chrome.'
-    : 'Video in formato MP4, pronto per CapCut.';
+    : 'Video in formato MP4, pronto per CapCut.');
   $('studio').classList.add('hidden');$('done').classList.remove('hidden');
 }
 
